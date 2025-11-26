@@ -1,0 +1,3171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Ancient Tablet Research Interface</title>
+    <script>
+        // Suppress common console warnings and errors
+        window.addEventListener('error', function(e) {
+            // Suppress Chart.js source map errors
+            if (e.filename && (e.filename.includes('chart.js') || e.filename.includes('tailwindcss'))) {
+                e.preventDefault();
+                return false;
+            }
+        }, true);
+        
+        // Suppress source map warnings
+        window.addEventListener('unhandledrejection', function(e) {
+            if (e.reason && e.reason.toString().includes('source map')) {
+                e.preventDefault();
+                return false;
+            }
+        });
+        
+        // Override console.warn for specific warnings
+        const originalWarn = console.warn;
+        console.warn = function(...args) {
+            const message = args.join(' ');
+            if (message.includes('source map') || 
+                message.includes('text-size-adjust') ||
+                message.includes('tailwindcss')) {
+                return;
+            }
+            originalWarn.apply(console, args);
+        };
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&family=Cinzel:wght@400;600&family=Nuosu+SIL&display=swap" rel="stylesheet">
+    <style>
+        /* Fix for webkit text size adjust warning */
+        html {
+            -webkit-text-size-adjust: 100%;
+            -ms-text-size-adjust: 100%;
+        }
+        
+        :root {
+            --primary: #00d9ff;
+            --secondary: #6b7280;
+            --dark: #0a0e27;
+            --darker: #050714;
+            --light: #e0e6ed;
+            --accent: #ff4d4d;
+            --success: #00ff88;
+            --warning: #ffaa00;
+            --danger: #ff3333;
+            --info: #6666ff;
+            --nominal: #00ff88;
+            --caution: #ff6600;
+            --critical: #ff3333;
+        }
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--darker);
+            color: var(--light);
+            overflow-x: hidden;
+        }
+        
+        .mono {
+            font-family: 'Space Mono', monospace;
+        }
+        
+        .ancient {
+            font-family: 'Cinzel', serif;
+        }
+        
+        .nuosu {
+            font-family: "Nuosu SIL", sans-serif;
+        }
+        
+        .glow {
+            box-shadow: 0 0 20px rgba(0, 217, 255, 0.5);
+        }
+        
+        .text-glow {
+            text-shadow: 0 0 10px rgba(0, 217, 255, 0.7);
+        }
+        
+        .scanner-line {
+            position: absolute;
+            width: 100%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--primary), transparent);
+            animation: scan 4s linear infinite;
+        }
+        
+        @keyframes scan {
+            0% { top: 0; }
+            100% { top: 100%; }
+        }
+        
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 0.7; }
+            50% { opacity: 1; }
+            100% { opacity: 0.7; }
+        }
+        
+        .tab-content {
+            display: none;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        
+        .tab-content.active {
+            display: block;
+            opacity: 1;
+            transform: translateY(0);
+        }
+        
+        .hex-bg {
+            background-image: 
+                linear-gradient(30deg, var(--darker) 12%, transparent 12.5%, transparent 87%, var(--darker) 87.5%, var(--darker)),
+                linear-gradient(150deg, var(--darker) 12%, transparent 12.5%, transparent 87%, var(--darker) 87.5%, var(--darker)),
+                linear-gradient(30deg, var(--darker) 12%, transparent 12.5%, transparent 87%, var(--darker) 87.5%, var(--darker)),
+                linear-gradient(150deg, var(--darker) 12%, transparent 12.5%, transparent 87%, var(--darker) 87.5%, var(--darker));
+            background-size: 20px 35px;
+            background-position: 0 0, 0 0, 10px 18px, 10px 18px;
+            background-color: var(--dark);
+        }
+        
+        .loading-dots span {
+            animation: blink 1.0s infinite both;
+        }
+        
+        .loading-dots span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+        
+        .loading-dots span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+        
+        @keyframes blink {
+            0%, 60%, 100% { opacity: 0.2; }
+            20% { opacity: 1; }
+        }
+        
+        .symbol-card {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 217, 255, 0.05);
+            border: 1px solid rgba(0, 217, 255, 0.2);
+            border-radius: 0.25rem;
+            transition: all 0.3s;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .symbol-card::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: linear-gradient(45deg, transparent, rgba(0, 217, 255, 0.1), transparent);
+            transform: rotate(45deg);
+            transition: all 0.5s;
+            opacity: 0;
+        }
+        
+        .symbol-card:hover::before {
+            animation: shimmer 0.5s ease;
+        }
+        
+        @keyframes shimmer {
+            0% { transform: translateX(-100%) translateY(-100%) rotate(45deg); opacity: 0; }
+            50% { opacity: 1; }
+            100% { transform: translateX(100%) translateY(100%) rotate(45deg); opacity: 0; }
+        }
+        
+        .symbol-card:hover {
+            background: rgba(0, 217, 255, 0.1);
+            transform: scale(1.05);
+            border-color: var(--primary);
+        }
+        
+        .tab-button {
+            position: relative;
+            overflow: hidden;
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+        
+        .tab-button::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: var(--primary);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 0.3s;
+        }
+        
+        .tab-button.active::after {
+            transform: scaleX(1);
+        }
+        
+        .data-box {
+            background: linear-gradient(135deg, rgba(0, 217, 255, 0.05), rgba(107, 114, 128, 0.1));
+            border: 1px solid rgba(0, 217, 255, 0.2);
+            border-radius: 0.5rem;
+            padding: 1rem;
+            transition: all 0.3s;
+        }
+        
+        .data-box:hover {
+            border-color: var(--primary);
+            box-shadow: 0 0 15px rgba(0, 217, 255, 0.2);
+        }
+        
+        .progress-ring {
+            transform: rotate(-90deg);
+        }
+        
+        .ancient-symbol {
+            filter: drop-shadow(0 0 3px rgba(0, 217, 255, 0.5));
+        }
+        
+        .frequency-bar {
+            transition: width 1s ease-out;
+        }
+        
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .fade-in-up {
+            animation: fadeInUp 0.5s ease-out;
+        }
+        
+        /* LED Status Indicators */
+        .led-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            position: relative;
+            box-shadow: 0 0 10px currentColor;
+        }
+        
+        .led-indicator::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 4px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+        }
+        
+        .led-nominal {
+            background: var(--nominal);
+            color: var(--nominal);
+            animation: ledPulse 2s infinite;
+        }
+        
+        .led-caution {
+            background: var(--caution);
+            color: var(--caution);
+            animation: ledBlink 1s infinite;
+        }
+        
+        .led-critical {
+            background: var(--critical);
+            color: var(--critical);
+            animation: ledFlash 0.5s infinite;
+        }
+        
+        @keyframes ledPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        
+        @keyframes ledBlink {
+            0%, 50%, 100% { opacity: 1; }
+            25%, 75% { opacity: 0.3; }
+        }
+        
+        @keyframes ledFlash {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.1; }
+        }
+        
+        /* Warning System */
+        .warning-panel {
+            border-left: 4px solid var(--caution);
+            background: linear-gradient(90deg, rgba(255, 102, 0, 0.1), transparent);
+        }
+        
+        .critical-panel {
+            border-left: 4px solid var(--critical);
+            background: linear-gradient(90deg, rgba(255, 51, 51, 0.1), transparent);
+            animation: criticalGlow 1s infinite;
+        }
+        
+        @keyframes criticalGlow {
+            0%, 100% { background: linear-gradient(90deg, rgba(255, 51, 51, 0.1), transparent); }
+            50% { background: linear-gradient(90deg, rgba(255, 51, 51, 0.2), transparent); }
+        }
+        
+        /* Heat Map Overlay */
+        .heat-map {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .heat-map::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(45deg, 
+                rgba(0, 0, 255, 0.1) 0%, 
+                rgba(0, 255, 255, 0.1) 25%, 
+                rgba(0, 255, 0, 0.1) 50%, 
+                rgba(255, 255, 0, 0.1) 75%, 
+                rgba(255, 0, 0, 0.1) 100%);
+            pointer-events: none;
+            animation: heatShift 10s linear infinite;
+        }
+        
+        @keyframes heatShift {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+        
+        /* Scientific Color Coding */
+        .sci-primary { color: var(--primary); }
+        .sci-secondary { color: var(--secondary); }
+        .sci-success { color: var(--nominal); }
+        .sci-warning { color: var(--caution); }
+        .sci-danger { color: var(--critical); }
+        .sci-info { color: var(--info); }
+        
+        /* Enhanced Readout Displays */
+        .readout-display {
+            font-family: 'Space Mono', monospace;
+            background: #000;
+            border: 1px solid var(--primary);
+            border-radius: 4px;
+            padding: 8px 12px;
+            position: relative;
+            box-shadow: inset 0 0 10px rgba(0, 217, 255, 0.1);
+        }
+        
+        .readout-display::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, var(--primary), transparent);
+            animation: scanLine 2s linear infinite;
+        }
+        
+        /* Technical Tooltips */
+        .tooltip {
+            position: relative;
+            cursor: help;
+        }
+        
+        .tooltip::before {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 125%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: var(--primary);
+            padding: 8px 12px;
+            border-radius: 4px;
+            border: 1px solid var(--primary);
+            font-size: 11px;
+            font-family: 'Space Mono', monospace;
+            white-space: nowrap;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+            z-index: 1000;
+            max-width: 300px;
+            white-space: normal;
+        }
+        
+        .tooltip::after {
+            content: '';
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border: 4px solid transparent;
+            border-top-color: var(--primary);
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        
+        .tooltip:hover::before,
+        .tooltip:hover::after {
+            opacity: 1;
+        }
+        
+        /* Calibration Data Display */
+        .calibration-display {
+            background: linear-gradient(135deg, rgba(0, 217, 255, 0.05), rgba(0, 255, 136, 0.05));
+            border: 1px solid rgba(0, 217, 255, 0.3);
+            border-radius: 4px;
+            padding: 12px;
+            position: relative;
+        }
+        
+        .calibration-display::before {
+            content: 'CAL';
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            font-size: 8px;
+            color: var(--nominal);
+            font-family: 'Space Mono', monospace;
+            opacity: 0.7;
+        }
+        
+        /* Scientific Timestamp */
+        .timestamp {
+            font-family: 'Space Mono', monospace;
+            font-size: 11px;
+            color: var(--secondary);
+            position: relative;
+        }
+        
+        .timestamp::before {
+            content: '◆';
+            color: var(--primary);
+            margin-right: 4px;
+        }
+        
+        /* Error Margin Display */
+        .error-margin {
+            font-family: 'Space Mono', monospace;
+            font-size: 10px;
+            color: var(--warning);
+            opacity: 0.8;
+        }
+        
+        /* Technical Specification Panel */
+        .tech-spec {
+            background: rgba(0, 0, 0, 0.8);
+            border: 1px solid var(--info);
+            border-radius: 4px;
+            padding: 8px;
+            font-family: 'Space Mono', monospace;
+            font-size: 10px;
+            line-height: 1.4;
+        }
+        
+        .tech-spec .label {
+            color: var(--info);
+            margin-right: 4px;
+        }
+        
+        /* Measurement Tools */
+        .crosshair-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+        
+        .crosshair-h, .crosshair-v {
+            position: absolute;
+            background: var(--primary);
+            opacity: 0.8;
+        }
+        
+        .crosshair-h {
+            width: 100%;
+            height: 1px;
+            box-shadow: 0 0 3px var(--primary);
+        }
+        
+        .crosshair-v {
+            width: 1px;
+            height: 100%;
+            box-shadow: 0 0 3px var(--primary);
+        }
+        
+        .crosshair-center {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            border: 2px solid var(--primary);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px var(--primary);
+        }
+        
+        /* Measurement Panel */
+        .measurement-panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid var(--primary);
+            border-radius: 4px;
+            padding: 12px;
+            font-family: 'Space Mono', monospace;
+            font-size: 11px;
+            z-index: 101;
+            min-width: 200px;
+        }
+        
+        .measurement-panel .title {
+            color: var(--primary);
+            font-weight: bold;
+            margin-bottom: 8px;
+            border-bottom: 1px solid var(--primary);
+            padding-bottom: 4px;
+        }
+        
+        .measurement-panel .row {
+            display: flex;
+            justify-content: space-between;
+            margin: 4px 0;
+        }
+        
+        .measurement-panel .label {
+            color: var(--secondary);
+        }
+        
+        .measurement-panel .value {
+            color: var(--success);
+        }
+        
+        /* Annotation System */
+        .annotation-marker {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: var(--warning);
+            border: 2px solid var(--primary);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            cursor: pointer;
+            z-index: 102;
+            transition: all 0.3s;
+        }
+        
+        .annotation-marker:hover {
+            transform: translate(-50%, -50%) scale(1.2);
+            box-shadow: 0 0 15px var(--warning);
+        }
+        
+        .annotation-popup {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.95);
+            border: 1px solid var(--warning);
+            border-radius: 4px;
+            padding: 8px;
+            font-family: 'Space Mono', monospace;
+            font-size: 10px;
+            color: var(--primary);
+            min-width: 150px;
+            z-index: 103;
+            transform: translate(-50%, -120%);
+        }
+        
+        .annotation-popup .title {
+            color: var(--warning);
+            font-weight: bold;
+            margin-bottom: 4px;
+        }
+        
+        .annotation-popup .content {
+            color: var(--secondary);
+            line-height: 1.3;
+        }
+        
+        .annotation-popup .timestamp {
+            color: var(--info);
+            font-size: 9px;
+            margin-top: 4px;
+            border-top: 1px solid var(--secondary);
+            padding-top: 2px;
+        }
+        
+        /* Export Controls */
+        .export-panel {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid var(--info);
+            border-radius: 4px;
+            padding: 8px;
+            z-index: 104;
+        }
+        
+        .export-button {
+            background: var(--info);
+            color: #000;
+            border: none;
+            border-radius: 3px;
+            padding: 4px 8px;
+            font-family: 'Space Mono', monospace;
+            font-size: 10px;
+            cursor: pointer;
+            margin: 2px;
+            transition: all 0.3s;
+        }
+        
+        .export-button:hover {
+            background: var(--primary);
+            box-shadow: 0 0 5px var(--primary);
+        }
+        
+        /* Measurement Mode Indicator */
+        .measurement-mode {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid var(--success);
+            border-radius: 4px;
+            padding: 6px 12px;
+            font-family: 'Space Mono', monospace;
+            font-size: 10px;
+            color: var(--success);
+            z-index: 105;
+        }
+        
+        /* Loading States & Boot-up Sequences */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--darker);
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Space Mono', monospace;
+        }
+        
+        .boot-sequence {
+            text-align: center;
+            color: var(--primary);
+        }
+        
+        .boot-title {
+            font-size: 24px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px var(--primary);
+            animation: bootGlow 2s ease-in-out infinite;
+        }
+        
+        @keyframes bootGlow {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+        
+        .boot-steps {
+            text-align: left;
+            margin: 20px 0;
+            min-height: 200px;
+        }
+        
+        .boot-step {
+            margin: 8px 0;
+            font-size: 12px;
+            opacity: 0;
+            transform: translateX(-20px);
+            animation: bootSlideIn 0.5s forwards;
+        }
+        
+        @keyframes bootSlideIn {
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+        
+        .boot-step.success {
+            color: var(--nominal);
+        }
+        
+        .boot-step.warning {
+            color: var(--caution);
+        }
+        
+        .boot-step.error {
+            color: var(--critical);
+        }
+        
+        .boot-progress {
+            width: 300px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            overflow: hidden;
+            margin: 20px 0;
+        }
+        
+        .boot-progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--primary), var(--info));
+            width: 0%;
+            transition: width 0.3s ease;
+            box-shadow: 0 0 10px var(--primary);
+        }
+        
+        /* Calibration Screen */
+        .calibration-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            z-index: 9998;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Space Mono', monospace;
+        }
+        
+        .calibration-panel {
+            background: rgba(0, 0, 0, 0.9);
+            border: 2px solid var(--primary);
+            border-radius: 8px;
+            padding: 30px;
+            max-width: 500px;
+            text-align: center;
+        }
+        
+        .calibration-title {
+            color: var(--primary);
+            font-size: 18px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px var(--primary);
+        }
+        
+        .calibration-status {
+            color: var(--secondary);
+            margin: 10px 0;
+            font-size: 12px;
+        }
+        
+        .calibration-progress {
+            display: flex;
+            justify-content: space-between;
+            margin: 20px 0;
+            font-size: 10px;
+        }
+        
+        .calibration-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        .calibration-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--secondary);
+        }
+        
+        .calibration-indicator.active {
+            background: var(--primary);
+            box-shadow: 0 0 5px var(--primary);
+            animation: calPulse 1s infinite;
+        }
+        
+        @keyframes calPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        /* Responsive Design */
+        @media (max-width: 1024px) {
+            .lg\:col-span-2 {
+                grid-column: span 1;
+            }
+            
+            .grid-cols-3 {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            
+            .measurement-panel {
+                font-size: 10px;
+                min-width: 150px;
+            }
+            
+            .export-panel {
+                top: 5px;
+                right: 5px;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .container {
+                padding: 8px;
+            }
+            
+            .grid-cols-3,
+            .grid-cols-2 {
+                grid-template-columns: 1fr;
+            }
+            
+            .data-box {
+                padding: 12px;
+            }
+            
+            .calibration-display .tech-spec {
+                font-size: 9px;
+            }
+            
+            .boot-title {
+                font-size: 18px;
+            }
+            
+            .boot-progress {
+                width: 200px;
+            }
+            
+            .calibration-panel {
+                padding: 20px;
+                margin: 20px;
+            }
+        }
+        
+        @media (max-width: 480px) {
+            .text-xl {
+                font-size: 16px;
+            }
+            
+            .text-lg {
+                font-size: 14px;
+            }
+            
+            .p-4 {
+                padding: 12px;
+            }
+            
+            .measurement-panel {
+                display: none;
+            }
+            
+            .export-panel {
+                position: static;
+                margin: 10px auto;
+                width: fit-content;
+            }
+            
+            .tab-button {
+                font-size: 12px;
+                padding: 8px 4px;
+            }
+        }
+        
+        /* Loading Animation for Components */
+        .component-loading {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .component-loading::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(0, 217, 255, 0.2), transparent);
+            animation: componentLoad 1.5s infinite;
+        }
+        
+        @keyframes componentLoad {
+            to {
+                left: 100%;
+            }
+        }
+        
+        /* Custom Blinking Animations for 3D Viewer Buttons */
+        @keyframes blinkCyan {
+            0%, 50%, 100% { opacity: 1; box-shadow: 0 0 20px #00d9ff; }
+            25%, 75% { opacity: 0.3; box-shadow: 0 0 5px #00d9ff; }
+        }
+        
+        @keyframes blinkAmber {
+            0%, 33%, 66%, 100% { opacity: 1; box-shadow: 0 0 20px #ffaa00; }
+            16.5%, 49.5%, 82.5% { opacity: 0.3; box-shadow: 0 0 5px #ffaa00; }
+        }
+        
+        @keyframes blinkGreen {
+            0%, 40%, 80%, 100% { opacity: 1; box-shadow: 0 0 20px #00ff88; }
+            20%, 60% { opacity: 0.3; box-shadow: 0 0 5px #00ff88; }
+        }
+        
+        @keyframes blinkProcessing {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .blink-cyan {
+            animation: blinkCyan 2s infinite;
+        }
+        
+        .blink-amber {
+            animation: blinkAmber 1.5s infinite;
+        }
+        
+        .blink-green {
+            animation: blinkGreen 2.5s infinite;
+        }
+        
+        .blink-processing {
+            animation: blinkProcessing 1s infinite;
+        }
+        
+        /* Orientation Changes */
+        @media (orientation: landscape) and (max-height: 600px) {
+            .header {
+                padding: 8px 16px;
+            }
+            
+            .main {
+                padding: 8px;
+            }
+            
+            .data-box {
+                padding: 8px;
+            }
+        }
+    </style>
+</head>
+<body class="hex-bg">
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loading-overlay">
+        <div class="boot-sequence">
+            <div class="boot-title">ATRI SYSTEM INITIALIZING</div>
+            <div class="boot-steps" id="boot-steps">
+                <!-- Boot steps will be added dynamically -->
+            </div>
+            <div class="boot-progress">
+                <div class="boot-progress-bar" id="boot-progress-bar"></div>
+            </div>
+            <div class="text-xs text-gray-400" id="boot-status">Initializing quantum systems...</div>
+        </div>
+    </div>
+    
+    <!-- Calibration Screen -->
+    <div class="calibration-overlay" id="calibration-overlay">
+        <div class="calibration-panel">
+            <div class="calibration-title">SYSTEM CALIBRATION</div>
+            <div class="calibration-status" id="calibration-status">Calibrating quantum sensors...</div>
+            <div class="calibration-progress">
+                <div class="calibration-item">
+                    <div class="calibration-indicator" id="cal-1"></div>
+                    <span>SENSOR INIT</span>
+                </div>
+                <div class="calibration-item">
+                    <div class="calibration-indicator" id="cal-2"></div>
+                    <span>FIELD SYNC</span>
+                </div>
+                <div class="calibration-item">
+                    <div class="calibration-indicator" id="cal-3"></div>
+                    <span>TEMP STAB</span>
+                </div>
+                <div class="calibration-item">
+                    <div class="calibration-indicator" id="cal-4"></div>
+                    <span>QUANTUM COH</span>
+                </div>
+            </div>
+            <div class="text-xs text-gray-400" id="calibration-detail">Establishing baseline measurements...</div>
+        </div>
+    </div>
+    
+    <div class="min-h-screen flex flex-col">
+        <!-- Header -->
+        <header class="bg-black bg-opacity-50 backdrop-blur-md border-b border-gray-800 p-4 z-10">
+            <div class="container mx-auto flex justify-between items-center">
+                <div class="flex items-center space-x-4">
+                    <div class="w-10 h-10 rounded-full bg-gradient-to-r from-blue-500 to-gray-600 flex items-center justify-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </div>
+                    <h1 class="text-xl font-bold text-glow">Ancient Tablet Research Interface</h1>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="text-xs mono text-gray-400">ATRI v2.7.3</span>
+                    <div class="w-2 h-2 rounded-full bg-green-500 pulse"></div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-1 container mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <!-- Left Panel - System Controls -->
+            <div class="lg:col-span-1 space-y-4">
+                <!-- Research Status with LED Indicators -->
+                <div class="bg-black bg-opacity-50 backdrop-blur-md rounded-lg p-4 border border-gray-800">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center">
+                        <div class="led-indicator led-nominal mr-2"></div>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        System Status
+                    </h2>
+                    <div class="space-y-4">
+                        <!-- Primary Systems -->
+                        <div class="flex items-center justify-between p-3 bg-gray-900 bg-opacity-50 rounded">
+                            <div class="flex items-center space-x-3">
+                                <div class="led-indicator led-nominal"></div>
+                                <span class="text-sm font-medium">Primary Systems</span>
+                            </div>
+                            <span class="readout-display sci-success text-xs">NOMINAL</span>
+                        </div>
+                        
+                        <!-- Quantum Scanner -->
+                        <div class="flex items-center justify-between p-3 bg-gray-900 bg-opacity-50 rounded">
+                            <div class="flex items-center space-x-3">
+                                <div class="led-indicator led-caution"></div>
+                                <span class="text-sm font-medium">Quantum Scanner</span>
+                            </div>
+                            <span class="readout-display sci-warning text-xs">CAUTION</span>
+                        </div>
+                        
+                        <!-- Temporal Field -->
+                        <div class="flex items-center justify-between p-3 bg-gray-900 bg-opacity-50 rounded">
+                            <div class="flex items-center space-x-3">
+                                <div class="led-indicator led-nominal"></div>
+                                <span class="text-sm font-medium">Temporal Field</span>
+                            </div>
+                            <span class="readout-display sci-success text-xs">STABLE</span>
+                        </div>
+                        
+                        <!-- Progress Bars with Scientific Color Coding -->
+                        <div class="space-y-3 mt-4">
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="sci-info">Decryption Progress</span>
+                                    <span class="mono sci-primary">68%</span>
+                                </div>
+                                <div class="w-full bg-gray-700 rounded-full h-2">
+                                    <div class="bg-gradient-to-r from-blue-500 to-gray-600 h-2 rounded-full frequency-bar" style="width: 68%"></div>
+                                </div>
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="sci-info">Field Stability</span>
+                                    <span class="mono sci-success">91%</span>
+                                </div>
+                                <div class="w-full bg-gray-700 rounded-full h-2">
+                                    <div class="bg-gradient-to-r from-green-500 to-emerald-400 h-2 rounded-full frequency-bar" style="width: 91%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Countdown Timer -->
+                <div class="bg-black bg-opacity-50 backdrop-blur-md rounded-lg p-4 border border-gray-800">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        Next Analysis Cycle
+                    </h2>
+                    <div class="flex justify-center">
+                        <div class="text-center">
+                            <div id="countdown" class="text-3xl mono text-glow">01:00:00</div>
+                            <div class="text-xs text-gray-400 mt-1">hours:minutes:seconds</div>
+                        </div>
+                    </div>
+                    <div class="mt-4 flex justify-center">
+                        <button id="extend-timer" class="bg-gray-800 hover:bg-gray-700 px-3 py-1 rounded text-sm transition">
+                            Extend by 30 min
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Technobabble Data -->
+                <div class="bg-black bg-opacity-50 backdrop-blur-md rounded-lg p-4 border border-gray-800">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+                        </svg>
+                        Quantum Analysis
+                    </h2>
+                    <div class="space-y-3 text-sm">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Entanglement Index</span>
+                            <span class="mono text-green-400 text-sm">0.734</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Temporal Flux</span>
+                            <span class="mono text-green-400 text-sm">-12.4 μs</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Neutrino Resonance</span>
+                            <span class="mono text-green-400 text-sm">3.27 TeV</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Dimensional Coherence</span>
+                            <span class="mono text-green-400 text-sm">92.7%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Research Log -->
+                <div class="bg-black bg-opacity-50 backdrop-blur-md rounded-lg p-4 border border-gray-800">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                        </svg>
+                        Research Log
+                    </h2>
+                    <div class="space-y-2 text-xs max-h-40 overflow-y-auto">
+                        <div class="flex items-start">
+                            <span class="text-gray-500 mr-2">14:32:07</span>
+                            <span>Initiated quantum resonance scan of tablet surface.</span>
+                        </div>
+                        <div class="flex items-start">
+                            <span class="text-gray-500 mr-2">14:32:15</span>
+                            <span>Detected anomalous energy signatures in crystalline structure.</span>
+                        </div>
+                        <div class="flex items-start">
+                            <span class="text-gray-500 mr-2">14:32:23</span>
+                            <span>Symbol recognition algorithm processing 47 unique characters.</span>
+                        </div>
+                        <div class="flex items-start">
+                            <span class="text-gray-500 mr-2">14:32:31</span>
+                            <span>Temporal field fluctuations observed - monitoring closely.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3D Viewer - Center -->
+            <div class="lg:col-span-2 bg-black bg-opacity-50 backdrop-blur-md rounded-lg p-4 border border-gray-800 relative overflow-hidden">
+                <div class="scanner-line"></div>
+                <div class="absolute top-2 left-2 z-10 flex items-center space-x-2">
+                    <div class="led-indicator led-caution"></div>
+                    <span class="text-xs sci-warning mono">QUANTUM FLUX DETECTED</span>
+                </div>
+                <h2 class="text-lg font-semibold mb-4 flex items-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 sci-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5" />
+                    </svg>
+                    3D Tablet Visualization
+                </h2>
+                    <div id="threejs-container" class="w-full h-[32rem] rounded-lg bg-gray-900 relative heat-map">
+                        <!-- Crosshair Overlay -->
+                        <div class="crosshair-overlay" id="crosshair-overlay" style="display: none;">
+                            <div class="crosshair-h" id="crosshair-h"></div>
+                            <div class="crosshair-v" id="crosshair-v"></div>
+                            <div class="crosshair-center" id="crosshair-center"></div>
+                        </div>
+                        
+                        <!-- Measurement Panel -->
+                        <div class="measurement-panel" id="measurement-panel" style="display: none;">
+                            <div class="title">MEASUREMENT DATA</div>
+                            <div class="row">
+                                <span class="label">Position X:</span>
+                                <span class="value" id="measure-x">0.00</span>
+                            </div>
+                            <div class="row">
+                                <span class="label">Position Y:</span>
+                                <span class="value" id="measure-y">0.00</span>
+                            </div>
+                            <div class="row">
+                                <span class="label">Distance:</span>
+                                <span class="value" id="measure-distance">0.00</span>
+                            </div>
+                            <div class="row">
+                                <span class="label">Angle:</span>
+                                <span class="value" id="measure-angle">0.00°</span>
+                            </div>
+                            <div class="row">
+                                <span class="label">Field Int:</span>
+                                <span class="value" id="measure-intensity">0.00</span>
+                            </div>
+                        </div>
+                        
+                        <!-- Export Controls -->
+                        <div class="export-panel" id="export-panel" style="display: none;">
+                            <button class="export-button" onclick="exportData('csv')">CSV</button>
+                            <button class="export-button" onclick="exportData('json')">JSON</button>
+                            <button class="export-button" onclick="exportData('hdf5')">HDF5</button>
+                            <button class="export-button" onclick="exportScreenshot()">IMG</button>
+                        </div>
+                        
+                        <!-- Measurement Mode Indicator -->
+                        <div class="measurement-mode" id="measurement-mode" style="display: none;">
+                            MEASUREMENT MODE
+                        </div>
+                        
+                        <div class="absolute top-4 right-4 z-10 flex flex-col space-y-2">
+                            <button id="rotate-btn" class="bg-black bg-opacity-50 text-white p-2 rounded hover:bg-opacity-70 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                </svg>
+                            </button>
+                            <button id="zoom-btn" class="bg-black bg-opacity-50 text-white p-2 rounded hover:bg-opacity-70 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7" />
+                                </svg>
+                            </button>
+                            <button id="reset-btn" class="bg-black bg-opacity-50 text-white p-2 rounded hover:bg-opacity-70 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                </svg>
+                            </button>
+                            <button id="measure-btn" class="bg-black bg-opacity-50 text-white p-2 rounded hover:bg-opacity-70 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                </svg>
+                            </button>
+                            <button id="annotate-btn" class="bg-black bg-opacity-50 text-white p-2 rounded hover:bg-opacity-70 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="absolute bottom-4 left-4 z-10 bg-black bg-opacity-50 p-2 rounded">
+                            <div class="text-xs mono text-gray-300">
+                                <div>Rotation: <span id="rotation-value" class="sci-primary">0°</span></div>
+                                <div>Zoom: <span id="zoom-value" class="sci-info">100%</span></div>
+                                <div>Scan Depth: <span id="depth-value" class="sci-warning">2.7μm</span></div>
+                                <div>Heat: <span class="sci-danger">324.2K</span></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Warning Panel -->
+                    <div class="mt-4 warning-panel p-3 rounded">
+                        <div class="flex items-center space-x-3">
+                            <div class="led-indicator led-caution"></div>
+                            <div class="flex-1">
+                                <div class="text-sm font-medium sci-warning">Quantum Flux Anomaly Detected</div>
+                                <div class="text-xs text-gray-400">Temporal distortion field strength exceeding safe parameters. Recommend recalibration.</div>
+                            </div>
+                            <button id="recalibrate-btn" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded text-xs transition">
+                                Recalibrate
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <!-- Control Buttons Panel -->
+                    <div class="mt-4 bg-black bg-opacity-50 backdrop-blur-md rounded-lg p-4 border border-gray-800">
+                        <div class="flex flex-col items-center space-y-4">
+                            <div class="text-lg text-gray-400 blink-processing">
+                                <span class="loading-dots">Processing<span>.</span><span>.</span><span>.</span></span>
+                            </div>
+                            <div class="flex space-x-6">
+                                <button id="export-data-btn" class="px-4 py-2 rounded-lg text-lg font-medium transition-all duration-300 hover:scale-110 blink-cyan" style="background-color: #00d9ff; color: #000;">
+                                    Export Data
+                                </button>
+                                <button id="generate-report-btn" class="px-4 py-2 rounded-lg text-lg font-medium transition-all duration-300 hover:scale-110 blink-amber" style="background-color: #ffaa00; color: #000;">
+                                    Generate Report
+                                </button>
+                                <button id="settings-btn" class="px-4 py-2 rounded-lg text-lg font-medium transition-all duration-300 hover:scale-110 blink-green" style="background-color: #00ff88; color: #000;">
+                                    Settings
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Analysis Tabs -->
+                <div class="bg-black bg-opacity-50 backdrop-blur-md rounded-lg p-4 border border-gray-800">
+                    <div class="flex space-x-4 mb-4 border-b border-gray-700">
+                        <button class="tab-button active pb-2 px-1" data-tab="spectral">Spectral Analysis</button>
+                        <button class="tab-button pb-2 px-1" data-tab="composition">Material Composition</button>
+                        <button class="tab-button pb-2 px-1" data-tab="symbols">Symbol Recognition</button>
+                    </div>
+                    
+                    <!-- Spectral Analysis Tab -->
+                    <div id="spectral-tab" class="tab-content active">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="data-box fade-in-up">
+                                <h3 class="text-md font-medium mb-3 sci-primary tooltip" data-tooltip="Quantum frequency spectrum analysis using Fourier transform of temporal field oscillations">
+                                    Quantum Frequency Spectrum
+                                </h3>
+                                <div class="w-full h-48 relative">
+                                    <canvas id="spectral-chart" class="w-full h-full absolute"></canvas>
+                                </div>
+                                <div class="mt-3 space-y-2">
+                                    <div class="flex justify-between text-sm">
+                                        <span class="sci-info tooltip" data-tooltip="Primary resonance frequency of the quantum field">Primary Resonance</span>
+                                        <span class="mono sci-primary tooltip" data-tooltip="±0.05 THz measurement uncertainty">
+                                            <span id="primary-resonance">4.82</span> THz
+                                            <div class="error-margin">±0.05</div>
+                                        </span>
+                                    </div>
+                                    <div class="flex justify-between text-sm">
+                                        <span class="sci-info tooltip" data-tooltip="Harmonic coherence index indicating field stability">Harmonic Index</span>
+                                        <span class="mono sci-primary tooltip" data-tooltip="±0.002 measurement uncertainty">
+                                            <span id="harmonic-index">0.837</span>
+                                            <div class="error-margin">±0.002</div>
+                                        </span>
+                                    </div>
+                                    <div class="flex justify-between text-sm">
+                                        <span class="sci-info tooltip" data-tooltip="Quantum coherence percentage across all frequency bands">Quantum Coherence</span>
+                                        <span class="mono sci-primary tooltip" data-tooltip="±1.2% measurement uncertainty">
+                                            <span id="quantum-coherence">92.4</span>%
+                                            <div class="error-margin">±1.2%</div>
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="timestamp" id="spectral-timestamp">2025-11-26T14:32:07.345Z</div>
+                            </div>
+                            
+                            <div class="data-box fade-in-up" style="animation-delay: 0.1s">
+                                <h3 class="text-md font-medium mb-3 sci-secondary tooltip" data-tooltip="Temporal phase analysis of quantum field oscillations">
+                                    Temporal Phase Analysis
+                                </h3>
+                                <div class="space-y-3">
+                                    <div>
+                                        <div class="flex justify-between text-sm mb-1">
+                                            <span class="sci-info tooltip" data-tooltip="Chroniton flux measurement in microseconds">Chroniton Flux</span>
+                                            <span class="mono tooltip" data-tooltip="±0.1 μs measurement uncertainty">
+                                                <span id="chroniton-flux">-1.24e-5</span> s
+                                                <div class="error-margin">±1.0e-7</div>
+                                            </span>
+                                        </div>
+                                        <div class="w-full bg-gray-700 rounded-full h-2">
+                                            <div class="bg-gradient-to-r from-gray-500 to-gray-600 h-2 rounded-full frequency-bar" id="chroniton-bar" style="width: 73%"></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex justify-between text-sm mb-1">
+                                            <span class="sci-info tooltip" data-tooltip="Phase shift in degrees relative to reference field">Phase Shift</span>
+                                            <span class="mono tooltip" data-tooltip="±0.5° measurement uncertainty">
+                                                <span id="phase-shift">142.7</span>°
+                                                <div class="error-margin">±0.5°</div>
+                                            </span>
+                                        </div>
+                                        <div class="w-full bg-gray-700 rounded-full h-2">
+                                            <div class="bg-gradient-to-r from-gray-500 to-gray-600 h-2 rounded-full frequency-bar" id="phase-bar" style="width: 39%"></div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex justify-between text-sm mb-1">
+                                            <span class="sci-info tooltip" data-tooltip="Quantum entanglement coefficient (0-1 scale)">Entanglement</span>
+                                            <span class="mono tooltip" data-tooltip="±0.001 measurement uncertainty">
+                                                <span id="entanglement">7.34e-1</span>
+                                                <div class="error-margin">±1.0e-3</div>
+                                            </span>
+                                        </div>
+                                        <div class="w-full bg-gray-700 rounded-full h-2">
+                                            <div class="bg-gradient-to-r from-gray-500 to-gray-600 h-2 rounded-full frequency-bar" id="entanglement-bar" style="width: 87%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="timestamp" id="temporal-timestamp">2025-11-26T14:32:07.345Z</div>
+                            </div>
+                        </div>
+                        
+                        <!-- Calibration Data Panel -->
+                        <div class="mt-4 calibration-display fade-in-up" style="animation-delay: 0.2s">
+                            <h3 class="text-md font-medium mb-3 sci-success">Calibration Data</h3>
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div class="tech-spec">
+                                    <div><span class="label">Sensor:</span> <span class="value">QS-2000X</span></div>
+                                    <div><span class="label">Range:</span> <span class="value">0-10 THz</span></div>
+                                    <div><span class="label">Accuracy:</span> <span class="value">±0.05%</span></div>
+                                    <div><span class="label">Last Cal:</span> <span class="value">2025-11-20</span></div>
+                                </div>
+                                <div class="tech-spec">
+                                    <div><span class="label">Reference:</span> <span class="value">NIST-7</span></div>
+                                    <div><span class="label">Stability:</span> <span class="value">±0.001%/hr</span></div>
+                                    <div><span class="label">Drift:</span> <span class="value">-2.3e-6/°C</span></div>
+                                    <div><span class="label">Status:</span> <span class="value sci-success">NOMINAL</span></div>
+                                </div>
+                                <div class="tech-spec">
+                                    <div><span class="label">Sample Rate:</span> <span class="value">1 MS/s</span></div>
+                                    <div><span class="label">FFT Size:</span> <span class="value">4096</span></div>
+                                    <div><span class="label">Window:</span> <span class="value">Hann</span></div>
+                                    <div><span class="label">Response:</span> <span class="value">10 ms</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Material Composition Tab -->
+                    <div id="composition-tab" class="tab-content">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="data-box fade-in-up">
+                                <h3 class="text-md font-medium mb-3 text-blue-400">Elemental Distribution</h3>
+                                <div class="w-full h-48 relative">
+                                    <canvas id="composition-chart" class="w-full h-full absolute"></canvas>
+                                </div>
+                                <div class="mt-3 space-y-1 text-xs">
+                                    <div class="flex items-center">
+                                        <div class="w-3 h-3 bg-blue-500 rounded mr-2"></div>
+                                        <span>Silicon (Si-28) - 42.3%</span>
+                                    </div>
+                                    <div class="flex items-center">
+                                        <div class="w-3 h-3 bg-gray-500 rounded mr-2"></div>
+                                        <span>Carbon (C-14) - 23.7%</span>
+                                    </div>
+                                    <div class="flex items-center">
+                                        <div class="w-3 h-3 bg-red-500 rounded mr-2"></div>
+                                        <span>Iron (Fe-56) - 15.2%</span>
+                                    </div>
+                                    <div class="flex items-center">
+                                        <div class="w-3 h-3 bg-gray-600 rounded mr-2"></div>
+                                        <span>Unknown Isotopes - 18.8%</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="data-box fade-in-up" style="animation-delay: 0.1s">
+                                <h3 class="text-md font-medium mb-3 text-gray-400">Crystalline Structure</h3>
+                                <div class="space-y-3">
+                                    <div class="bg-gray-900 bg-opacity-50 p-3 rounded">
+                                        <div class="text-xs text-gray-400 mb-1">Lattice Type</div>
+                                        <div class="text-sm mono">Hexagonal Close-Packed (HCP)</div>
+                                    </div>
+                                    <div class="bg-gray-900 bg-opacity-50 p-3 rounded">
+                                        <div class="text-xs text-gray-400 mb-1">Miller Indices</div>
+                                        <div class="text-sm mono">[110] [112] [101]</div>
+                                    </div>
+                                    <div class="bg-gray-900 bg-opacity-50 p-3 rounded">
+                                        <div class="text-xs text-gray-400 mb-1">Defect Density</div>
+                                        <div class="text-sm mono">3.7 × 10¹⁵ cm⁻³</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-4 data-box fade-in-up" style="animation-delay: 0.2s">
+                            <h3 class="text-md font-medium mb-3 text-yellow-400">Exotic Compounds Detected</h3>
+                            <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                <div class="bg-gradient-to-br from-gray-700 to-gray-800 bg-opacity-20 p-2 rounded border border-gray-500 border-opacity-30">
+                                    <div class="text-xs text-gray-300">Xe-742</div>
+                                    <div class="text-xs mono text-gray-400">t₁/₂: 1.2ms</div>
+                                </div>
+                                <div class="bg-gradient-to-br from-gray-700 to-gray-800 bg-opacity-20 p-2 rounded border border-gray-500 border-opacity-30">
+                                    <div class="text-xs text-gray-300">Zr-918</div>
+                                    <div class="text-xs mono text-gray-400">t₁/₂: 0.8ms</div>
+                                </div>
+                                <div class="bg-gradient-to-br from-gray-700 to-gray-800 bg-opacity-20 p-2 rounded border border-gray-500 border-opacity-30">
+                                    <div class="text-xs text-gray-300">Kr-503</div>
+                                    <div class="text-xs mono text-gray-400">t₁/₂: 2.1ms</div>
+                                </div>
+                                <div class="bg-gradient-to-br from-gray-700 to-gray-800 bg-opacity-20 p-2 rounded border border-gray-500 border-opacity-30">
+                                    <div class="text-xs text-gray-300">Rn-226</div>
+                                    <div class="text-xs mono text-gray-400">t₁/₂: 0.5ms</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Symbol Recognition Tab -->
+                    <div id="symbols-tab" class="tab-content">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="data-box fade-in-up">
+                                <h3 class="text-md font-medium mb-3 text-blue-400">Decoded Symbol Matrix</h3>
+                                <div class="grid grid-cols-3 gap-2">
+                                    <div class="symbol-card">
+                                        <svg class="ancient-symbol" width="40" height="40" viewBox="0 0 100 100">
+                                            <path d="M50 10 L70 40 L60 70 L40 70 L30 40 Z" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                            <circle cx="50" cy="50" r="5" fill="#00d9ff"/>
+                                        </svg>
+                                    </div>
+                                    <div class="symbol-card">
+                                        <svg class="ancient-symbol" width="40" height="40" viewBox="0 0 100 100">
+                                            <path d="M30 30 Q50 10 70 30 T70 70 Q50 90 30 70 T30 30" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                            <line x1="50" y1="30" x2="50" y2="70" stroke="#00d9ff" stroke-width="2"/>
+                                        </svg>
+                                    </div>
+                                    <div class="symbol-card">
+                                        <svg class="ancient-symbol" width="40" height="40" viewBox="0 0 100 100">
+                                            <polygon points="50,20 80,40 80,70 50,90 20,70 20,40" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                            <circle cx="50" cy="50" r="15" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                        </svg>
+                                    </div>
+                                    <div class="symbol-card">
+                                        <svg class="ancient-symbol" width="40" height="40" viewBox="0 0 100 100">
+                                            <path d="M20 50 L40 30 L60 50 L80 30" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                            <path d="M20 70 L40 50 L60 70 L80 50" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                        </svg>
+                                    </div>
+                                    <div class="symbol-card">
+                                        <svg class="ancient-symbol" width="40" height="40" viewBox="0 0 100 100">
+                                            <circle cx="50" cy="50" r="30" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                            <path d="M50 20 L50 80 M20 50 L80 50" stroke="#00d9ff" stroke-width="2"/>
+                                            <circle cx="50" cy="50" r="10" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                        </svg>
+                                    </div>
+                                    <div class="symbol-card">
+                                        <svg class="ancient-symbol" width="40" height="40" viewBox="0 0 100 100">
+                                            <path d="M50 20 L35 50 L50 80 L65 50 Z" fill="none" stroke="#00d9ff" stroke-width="2"/>
+                                            <circle cx="35" cy="50" r="5" fill="#00d9ff"/>
+                                            <circle cx="65" cy="50" r="5" fill="#00d9ff"/>
+                                        </svg>
+                                    </div>
+                                </div>
+                                <div class="mt-3 bg-gray-900 bg-opacity-50 p-3 rounded">
+                                    <div class="flex justify-between text-sm mb-1">
+                                        <span class="text-gray-400">Translation Confidence</span>
+                                        <span class="mono text-primary" id="translation-confidence">73.4%</span>
+                                    </div>
+                                    <div class="w-full bg-gray-700 rounded-full h-2">
+                                        <div class="bg-gradient-to-r from-blue-500 to-gray-600 h-2 rounded-full" id="confidence-bar" style="width: 73.4%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="data-box fade-in-up" style="animation-delay: 0.1s">
+                                <h3 class="text-md font-medium mb-3 text-gray-400">Linguistic Analysis</h3>
+                                <div class="space-y-2">
+                                    <div class="bg-gray-900 bg-opacity-50 p-2 rounded">
+                                        <div class="text-xs text-gray-400 mb-1">Language Family</div>
+                                        <div class="text-sm">Proto-Nostratic (Anomalous Branch)</div>
+                                    </div>
+                                    <div class="bg-gray-900 bg-opacity-50 p-2 rounded">
+                                        <div class="text-xs text-gray-400 mb-1">Syntax Pattern</div>
+                                        <div class="text-sm">OSV (Object-Subject-Verb)</div>
+                                    </div>
+                                    <div class="bg-gray-900 bg-opacity-50 p-2 rounded">
+                                        <div class="text-xs text-gray-400 mb-1">Morphology</div>
+                                        <div class="text-sm">Polysynthetic with Non-Linear Inflection</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-4 data-box fade-in-up" style="animation-delay: 0.2s">
+                            <h3 class="text-md font-medium mb-3 text-green-400">Pattern Recognition Results</h3>
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                <div class="text-center">
+                                    <div class="text-2xl mono text-green-400" id="unique-symbols">247</div>
+                                    <div class="text-xs text-gray-400">Unique Symbols</div>
+                                </div>
+                                <div class="text-center">
+                                    <div class="text-2xl mono text-green-400" id="pattern-match">89.3%</div>
+                                    <div class="text-xs text-gray-400">Pattern Match</div>
+                                </div>
+                                <div class="text-center">
+                                    <div class="text-2xl mono text-green-400" id="entropy-index">3.7</div>
+                                    <div class="text-xs text-gray-400">Entropy Index</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer -->
+                <footer class="bg-black bg-opacity-50 backdrop-blur-md border-t border-gray-800 p-4">
+                    <div class="container mx-auto flex justify-center items-center">
+                        <div class="text-lg text-gray-400">
+                            <span class="loading-dots">Processing<span>.</span><span>.</span><span>.</span></span>
+                        </div>
+                    </div>
+                </footer>
+            </div>
+
+            <script>
+                // Global variables
+                let scene, camera, renderer, tablet, orbitControls;
+                let isRotating = false;
+                let bloomPass, scanlinesPass, composer;
+                
+                // Control settings
+                const controls = {
+                    rotationSpeed: 0.005,
+                    zoom: 6  // Updated to match new camera position
+                };
+                
+                // Scientific color standards (NASA/Military)
+                const colors = {
+                    primary: '#00d9ff',     // Cyan - primary systems
+                    secondary: '#ffaa00',   // Amber - secondary systems
+                    success: '#00ff88',     // Green - nominal
+                    warning: '#ff6600',     // Orange - caution
+                    danger: '#ff3333',      // Red - critical
+                    info: '#6666ff',        // Blue - informational
+                    thermal: ['#0000ff', '#00ffff', '#00ff00', '#ffff00', '#ff0000'] // Blue to red heat map
+                };
+                
+                // Nuosu SIL characters for tablet symbols
+                const nuosuChars = ['ꂮ', 'ꂯ', 'ꂰ', 'ꂱ', 'ꂲ', 'ꂳ', 'ꂴ', 'ꂵ', 'ꂶ', 'ꂷ', 'ꂸ', 'ꂹ', 'ꂺ', 'ꂻ', 'ꂼ', 'ꂽ', 'ꂾ', 'ꂿ', 'ꃀ', 'ꃁ', 'ꃂ', 'ꃃ', 'ꃄ', 'ꃅ', 'ꃆ', 'ꃇ', 'ꃈ', 'ꃉ', 'ꃊ', 'ꃋ'];
+                
+                function initThreeJS() {
+                    // Scene setup
+                    scene = new THREE.Scene();
+                    scene.background = new THREE.Color(0x050714);
+                    
+                    // Camera setup
+                    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                    camera.position.z = 6; // Moved back slightly to see larger tablet
+                    
+                    // Renderer setup
+                    const container = document.getElementById('threejs-container');
+                    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                    renderer.setSize(container.clientWidth, container.clientHeight);
+                    renderer.setPixelRatio(window.devicePixelRatio);
+                    renderer.shadowMap.enabled = true;
+                    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                    container.appendChild(renderer.domElement);
+                    
+                    // Controls
+                    orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+                    orbitControls.enableDamping = true;
+                    orbitControls.dampingFactor = 0.05;
+                    orbitControls.minDistance = 2;
+                    orbitControls.maxDistance = 10;
+                    orbitControls.enablePan = false;
+                    
+                    // Enhanced Lighting
+                    const ambientLight = new THREE.AmbientLight(0x404040, 1.5);
+                    scene.add(ambientLight);
+                    
+                    const directionalLight = new THREE.DirectionalLight(colors.primary, 1.2);
+                    directionalLight.position.set(2, 2, 2);
+                    directionalLight.castShadow = true;
+                    directionalLight.shadow.mapSize.width = 2048;
+                    directionalLight.shadow.mapSize.height = 2048;
+                    scene.add(directionalLight);
+                    
+                    const pointLight = new THREE.PointLight(colors.secondary, 0.8, 10);
+                    pointLight.position.set(-2, -2, 3);
+                    pointLight.castShadow = true;
+                    scene.add(pointLight);
+                    
+                    // Create tablet
+                    createTablet();
+                    
+                    // Window resize handler
+                    window.addEventListener('resize', onWindowResize);
+                    
+                    // Start animation
+                    animate();
+                };
+                
+                function createTablet() {
+                    // Create tablet geometry - larger size
+                    const tabletGeometry = new THREE.BoxGeometry(4, 5.5, 0.4);
+                    const tabletMaterial = new THREE.MeshPhongMaterial({
+                        color: 0x2a2a2a,
+                        emissive: 0x001133,
+                        emissiveIntensity: 0.2,
+                        shininess: 100
+                    });
+                    
+                    tablet = new THREE.Mesh(tabletGeometry, tabletMaterial);
+                }
+            
+        </script>
+        
+        <script>
+            // Animation and effect variables
+        
+        function initThreeJS() {
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050714);
+            
+            // Camera setup
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 6; // Moved back slightly to see larger tablet
+            
+            // Renderer setup
+            const container = document.getElementById('threejs-container');
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+            
+            // Controls
+            orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+            orbitControls.enableDamping = true;
+            orbitControls.dampingFactor = 0.05;
+            orbitControls.minDistance = 2;
+            orbitControls.maxDistance = 10;
+            orbitControls.enablePan = false;
+            
+            // Enhanced Lighting
+            const ambientLight = new THREE.AmbientLight(0x404040, 1.5);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(colors.primary, 1.2);
+            directionalLight.position.set(2, 2, 2);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+            
+            const pointLight = new THREE.PointLight(colors.secondary, 0.8, 10);
+            pointLight.position.set(-2, -2, 3);
+            pointLight.castShadow = true;
+            scene.add(pointLight);
+            
+            // Create tablet
+            createTablet();
+            
+            // Window resize handler
+            window.addEventListener('resize', onWindowResize);
+            
+            // Start animation
+            animate();
+        }
+        
+        function createTablet() {
+            // Create tablet geometry - larger size
+            const tabletGeometry = new THREE.BoxGeometry(4, 5.5, 0.4);
+            const tabletMaterial = new THREE.MeshPhongMaterial({
+                color: 0x2a2a2a,
+                emissive: 0x001133,
+                emissiveIntensity: 0.2,
+                shininess: 100
+            });
+            
+            tablet = new THREE.Mesh(tabletGeometry, tabletMaterial);
+            tablet.castShadow = true;
+            tablet.receiveShadow = true;
+            scene.add(tablet);
+            
+            // Add symbols to tablet surface
+            const symbolCanvas = document.createElement('canvas');
+            symbolCanvas.width = 512;
+            symbolCanvas.height = 512;
+            const context = symbolCanvas.getContext('2d');
+            
+            // Create background
+            context.fillStyle = '#1a1a1a';
+            context.fillRect(0, 0, 512, 512);
+            
+            // Add border
+            context.strokeStyle = '#00d9ff';
+            context.lineWidth = 8;
+            context.strokeRect(20, 20, 472, 472);
+            
+            // Add Nuosu SIL characters - smaller font size
+            context.fillStyle = '#00d9ff';
+            context.font = '60px "Nuosu SIL"'; // Reduced from 400px
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            
+            // Draw 47 symbols in a grid layout (8 rows x 6 columns, with 1 extra)
+            const symbolsPerRow = 6;
+            const totalSymbols = 47;
+            const spacing = 85;
+            const startX = 60;
+            const startY = 60;
+            
+            for (let i = 0; i < totalSymbols; i++) {
+                const char = nuosuChars[Math.floor(Math.random() * nuosuChars.length)];
+                const row = Math.floor(i / symbolsPerRow);
+                const col = i % symbolsPerRow;
+                const x = startX + col * spacing;
+                const y = startY + row * spacing;
+                context.fillText(char, x, y);
+            }
+            
+            // Create texture from canvas
+            const symbolTexture = new THREE.CanvasTexture(symbolCanvas);
+            const symbolMaterial = new THREE.MeshBasicMaterial({
+                map: symbolTexture,
+                transparent: true
+            });
+            
+            const symbolGeometry = new THREE.PlaneGeometry(3.8, 5.3); // Match tablet size
+            const symbolMesh = new THREE.Mesh(symbolGeometry, symbolMaterial);
+            symbolMesh.position.z = 0.21; // Slightly in front of tablet
+            tablet.add(symbolMesh);
+        }
+        
+        function onWindowResize() {
+            const container = document.getElementById('threejs-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height);
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (isRotating && tablet) {
+                tablet.rotation.y += controls.rotationSpeed;
+                document.getElementById('rotation-value').textContent = 
+                    Math.round((tablet.rotation.y * 180 / Math.PI) % 360) + '°';
+            }
+            
+            // Update OrbitControls
+            if (orbitControls) {
+                orbitControls.update();
+            }
+            
+            // Render scene
+            renderer.render(scene, camera);
+        }
+        
+        // Button controls
+        const rotateBtn = document.getElementById('rotate-btn');
+        if (rotateBtn) {
+            rotateBtn.addEventListener('click', () => {
+                isRotating = !isRotating;
+                if (orbitControls) {
+                    orbitControls.autoRotate = isRotating;
+                    orbitControls.autoRotateSpeed = 2.0;
+                }
+            });
+        }
+        
+        const zoomBtn = document.getElementById('zoom-btn');
+        if (zoomBtn) {
+            zoomBtn.addEventListener('click', () => {
+                controls.zoom = controls.zoom === 6 ? 4 : 6; // Adjusted range for larger tablet
+                camera.position.z = controls.zoom;
+                const zoomValueElement = document.getElementById('zoom-value');
+                if (zoomValueElement) {
+                    zoomValueElement.textContent = Math.round(100 / controls.zoom * 5) + '%'; // Adjusted percentage calculation
+                }
+            });
+        }
+        
+        const resetBtn = document.getElementById('reset-btn');
+        if (resetBtn) {
+            resetBtn.addEventListener('click', () => {
+                if (tablet) {
+                    tablet.rotation.x = 0;
+                    tablet.rotation.y = 0;
+                    tablet.rotation.z = 0;
+                }
+                controls.zoom = 6; // Reset to new default zoom
+                camera.position.set(0, 0, 6); // Updated camera position
+                if (orbitControls) {
+                    orbitControls.reset();
+                }
+                const zoomValueElement = document.getElementById('zoom-value');
+                if (zoomValueElement) {
+                    zoomValueElement.textContent = '100%';
+                }
+                const rotationValueElement = document.getElementById('rotation-value');
+                if (rotationValueElement) {
+                    rotationValueElement.textContent = '0°';
+                }
+            });
+        }
+        
+        // Recalibrate button functionality with enhanced error handling
+        const recalibrateBtn = document.getElementById('recalibrate-btn');
+        if (recalibrateBtn) {
+            recalibrateBtn.addEventListener('click', () => {
+                try {
+                    // Ensure calibration overlay exists
+                    const calibrationOverlay = document.getElementById('calibration-overlay');
+                    if (!calibrationOverlay) {
+                        console.error('Calibration overlay not found');
+                        return;
+                    }
+                    
+                    // Reset calibration indicators
+                    const calibrationIndicators = document.querySelectorAll('.calibration-indicator');
+                    calibrationIndicators.forEach(indicator => {
+                        indicator.classList.remove('active');
+                    });
+                    
+                    // Reset calibration step counter
+                    calibrationSystem.currentCalStep = 0;
+                    
+                    // Start calibration sequence
+                    calibrationSystem.startCalibration();
+                    
+                    console.log('Calibration sequence initiated');
+                } catch (error) {
+                    console.error('Error during calibration:', error);
+                }
+            });
+        } else {
+            console.warn('Recalibrate button not found');
+        }
+        
+        // Footer button functionality
+        const exportDataBtn = document.getElementById('export-data-btn');
+        if (exportDataBtn) {
+            exportDataBtn.addEventListener('click', () => {
+                // Export data functionality
+                const data = {
+                    timestamp: new Date().toISOString(),
+                    tabletData: {
+                        symbols: 47,
+                        entropy: 3.7,
+                        patternMatch: 89.3,
+                        quantumCoherence: 92.4
+                    },
+                    systemStatus: {
+                        primarySystems: 'NOMINAL',
+                        quantumScanner: 'CAUTION',
+                        temporalField: 'STABLE'
+                    }
+                };
+                
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `tablet-research-data-${Date.now()}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+            });
+        }
+        
+        const generateReportBtn = document.getElementById('generate-report-btn');
+        if (generateReportBtn) {
+            generateReportBtn.addEventListener('click', () => {
+                // Generate report functionality
+                const report = `
+ANCIENT TABLET RESEARCH REPORT
+=================================
+Generated: ${new Date().toLocaleString()}
+
+TABLET ANALYSIS SUMMARY
+----------------------
+• Total Symbols Identified: 47
+• Pattern Recognition Match: 89.3%
+• Entropy Index: 3.7
+• Quantum Coherence: 92.4%
+
+SYSTEM STATUS
+-------------
+• Primary Systems: NOMINAL
+• Quantum Scanner: CAUTION
+• Temporal Field: STABLE
+
+QUANTUM METRICS
+---------------
+• Entanglement Index: 0.734
+• Temporal Flux: -12.4 μs
+• Neutrino Resonance: 3.27 TeV
+• Dimensional Coherence: 92.7%
+
+RESEARCH NOTES
+-------------
+• Initiated quantum resonance scan of tablet surface
+• Detected anomalous energy signatures in crystalline structure
+• Symbol recognition algorithm processing 47 unique characters
+• Temporal field fluctuations observed - monitoring closely
+
+=================================
+End of Report
+                `;
+                
+                const blob = new Blob([report], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `tablet-research-report-${Date.now()}.txt`;
+                a.click();
+                URL.revokeObjectURL(url);
+            });
+        }
+        
+        const settingsBtn = document.getElementById('settings-btn');
+        if (settingsBtn) {
+            settingsBtn.addEventListener('click', () => {
+                // Settings functionality - show alert for now
+                alert('Settings panel would open here. Features:\n\n• Display preferences\n• Data export formats\n• Analysis parameters\n• System configurations\n• Notification settings');
+            });
+        }
+        
+        // Chart.js Setup
+        let spectralChart, compositionChart;
+        
+        function initCharts() {
+            // Spectral Analysis Chart with Scientific Colors
+            const spectralCanvas = document.getElementById('spectral-chart');
+            if (spectralCanvas) {
+                const spectralCtx = spectralCanvas.getContext('2d');
+                spectralChart = new Chart(spectralCtx, {
+                    type: 'line',
+                    data: {
+                        labels: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
+                        datasets: [{
+                            label: 'Frequency (THz)',
+                            data: [0.2, 0.8, 1.5, 2.3, 3.7, 4.8, 3.9, 2.8, 1.7, 0.9, 0.3],
+                            borderColor: colors.primary,
+                            backgroundColor: 'rgba(0, 217, 255, 0.1)',
+                            tension: 0.4,
+                            fill: true,
+                            pointBackgroundColor: colors.primary,
+                            pointBorderColor: colors.info,
+                            pointBorderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: {
+                            duration: 0
+                        },
+                        plugins: {
+                            legend: {
+                                display: false
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                grid: {
+                                    color: 'rgba(255, 255, 255, 0.1)'
+                                },
+                                ticks: {
+                                    color: colors.primary,
+                                    font: {
+                                        family: "'Space Mono', monospace"
+                                    }
+                                }
+                            },
+                            x: {
+                                grid: {
+                                    color: 'rgba(255, 255, 255, 0.1)'
+                                },
+                                ticks: {
+                                    color: colors.primary,
+                                    font: {
+                                        family: "'Space Mono', monospace"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+            
+            // Material Composition Chart with Scientific Colors
+            const compositionCanvas = document.getElementById('composition-chart');
+            if (compositionCanvas) {
+                const compositionCtx = compositionCanvas.getContext('2d');
+                compositionChart = new Chart(compositionCtx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Silicon', 'Carbon', 'Iron', 'Unknown'],
+                        datasets: [{
+                            data: [42, 23, 15, 20],
+                            backgroundColor: [
+                                colors.primary,
+                                colors.secondary,
+                                colors.warning,
+                                colors.info
+                            ],
+                            borderWidth: 2,
+                            borderColor: '#0a0e27'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: {
+                            duration: 0
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'right',
+                                labels: {
+                                    color: colors.primary,
+                                    font: {
+                                        family: "'Space Mono', monospace",
+                                        size: 10
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        
+        // Update spectral chart with real-time data
+        function updateSpectralChart() {
+            if (spectralChart) {
+                const newData = spectralChart.data.datasets[0].data.map(value => {
+                    return Math.max(0.1, value + (Math.random() - 0.5) * 0.5);
+                });
+                spectralChart.data.datasets[0].data = newData;
+                spectralChart.update('none');
+                
+                // Update related values
+                const maxValue = Math.max(...newData);
+                const maxIndex = newData.indexOf(maxValue);
+                document.getElementById('primary-resonance').textContent = 
+                    (maxIndex * 0.5 + 3).toFixed(2) + ' THz';
+                document.getElementById('harmonic-index').textContent = 
+                    (0.7 + Math.random() * 0.3).toFixed(3);
+                document.getElementById('quantum-coherence').textContent = 
+                    (85 + Math.random() * 15).toFixed(1) + '%';
+            }
+        }
+        
+        // Scientific Units and Timestamp Management
+        const scientificDataManager = {
+            // Generate ISO 8601 timestamp with milliseconds
+            generateTimestamp: function() {
+                const now = new Date();
+                return now.toISOString().replace('T', ' ').replace('Z', ' UTC');
+            },
+            
+            // Generate mission time format
+            generateMissionTime: function() {
+                const missionStart = new Date('2025-11-26T12:00:00Z');
+                const now = new Date();
+                const elapsed = now - missionStart;
+                
+                const hours = Math.floor(elapsed / 3600000);
+                const minutes = Math.floor((elapsed % 3600000) / 60000);
+                const seconds = Math.floor((elapsed % 60000) / 1000);
+                
+                return `T+${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            },
+            
+            // Format number with proper scientific notation
+            formatScientific: function(value, precision = 2) {
+                if (Math.abs(value) >= 1e3 || Math.abs(value) < 1e-2) {
+                    return value.toExponential(precision);
+                }
+                return value.toFixed(precision);
+            },
+            
+            // Format with proper SI units
+            formatSI: function(value, unit, precision = 2) {
+                const prefixes = {
+                    'Y': 1e24, 'Z': 1e21, 'E': 1e18, 'P': 1e15, 'T': 1e12,
+                    'G': 1e9, 'M': 1e6, 'k': 1e3, '': 1e0, 'm': 1e-3,
+                    'μ': 1e-6, 'n': 1e-9, 'p': 1e-12, 'f': 1e-15, 'a': 1e-18
+                };
+                
+                for (const [prefix, factor] of Object.entries(prefixes)) {
+                    if (Math.abs(value) >= factor) {
+                        return `${(value / factor).toFixed(precision)} ${prefix}${unit}`;
+                    }
+                }
+                return `${value.toFixed(precision)} ${unit}`;
+            },
+            
+            // Update all timestamps
+            updateTimestamps: function() {
+                const timestamps = document.querySelectorAll('.timestamp');
+                timestamps.forEach(ts => {
+                    ts.textContent = this.generateTimestamp();
+                });
+            },
+            
+            // Add error margins to measurements
+            addErrorMargin: function(value, error, unit) {
+                const formattedValue = this.formatScientific(value);
+                const formattedError = this.formatScientific(error);
+                return `${formattedValue} ${unit}<div class="error-margin">±${formattedError}</div>`;
+            }
+        };
+        
+        // Technical Tooltip Manager
+        const tooltipManager = {
+            init: function() {
+                // Add hover effects to all tooltip elements
+                document.querySelectorAll('.tooltip').forEach(element => {
+                    element.addEventListener('mouseenter', () => {
+                        element.style.cursor = 'help';
+                    });
+                });
+            },
+            
+            // Update tooltip content dynamically
+            updateTooltip: function(elementId, content) {
+                const element = document.getElementById(elementId);
+                if (element && element.classList.contains('tooltip')) {
+                    element.setAttribute('data-tooltip', content);
+                }
+            }
+        };
+        
+        // Calibration Data Manager
+        const calibrationManager = {
+            // Simulate calibration drift
+            simulateDrift: function() {
+                const specs = document.querySelectorAll('.tech-spec .value');
+                specs.forEach(spec => {
+                    if (Math.random() > 0.8) {
+                        const originalText = spec.textContent;
+                        if (originalText.includes('NOMINAL')) {
+                            spec.textContent = 'CALIBRATING';
+                            spec.className = 'value sci-warning';
+                            setTimeout(() => {
+                                spec.textContent = 'NOMINAL';
+                                spec.className = 'value sci-success';
+                            }, 2000);
+                        }
+                    }
+                });
+            },
+            
+            // Update calibration status
+            updateCalibrationStatus: function() {
+                const lastCalElement = document.querySelector('.tech-spec .value:nth-child(4)');
+                if (lastCalElement && lastCalElement.textContent.includes('2025-11-20')) {
+                    const daysSinceCal = Math.floor((Date.now() - new Date('2025-11-20')) / (1000 * 60 * 60 * 24));
+                    if (daysSinceCal > 30) {
+                        lastCalElement.className = 'value sci-warning';
+                    }
+                }
+            }
+        };
+        // Measurement Tools System
+        const measurementTools = {
+            isMeasurementMode: false,
+            isAnnotationMode: false,
+            measurementStart: null,
+            measurementEnd: null,
+            annotations: [],
+            
+            init: function() {
+                this.setupEventListeners();
+            },
+            
+            setupEventListeners: function() {
+                const container = document.getElementById('threejs-container');
+                const measureBtn = document.getElementById('measure-btn');
+                const annotateBtn = document.getElementById('annotate-btn');
+                
+                // Measurement mode toggle
+                measureBtn.addEventListener('click', () => {
+                    this.toggleMeasurementMode();
+                });
+                
+                // Annotation mode toggle
+                annotateBtn.addEventListener('click', () => {
+                    this.toggleAnnotationMode();
+                });
+                
+                // Mouse events for measurement
+                container.addEventListener('mousemove', (e) => {
+                    if (this.isMeasurementMode) {
+                        this.updateCrosshair(e);
+                        this.updateMeasurements(e);
+                    }
+                });
+                
+                container.addEventListener('click', (e) => {
+                    if (this.isMeasurementMode) {
+                        this.setMeasurementPoint(e);
+                    } else if (this.isAnnotationMode) {
+                        this.addAnnotation(e);
+                    }
+                });
+            },
+            
+            toggleMeasurementMode: function() {
+                this.isMeasurementMode = !this.isMeasurementMode;
+                this.isAnnotationMode = false;
+                
+                const crosshair = document.getElementById('crosshair-overlay');
+                const panel = document.getElementById('measurement-panel');
+                const exportPanel = document.getElementById('export-panel');
+                const modeIndicator = document.getElementById('measurement-mode');
+                const measureBtn = document.getElementById('measure-btn');
+                const annotateBtn = document.getElementById('annotate-btn');
+                
+                if (this.isMeasurementMode) {
+                    crosshair.style.display = 'block';
+                    panel.style.display = 'block';
+                    exportPanel.style.display = 'block';
+                    modeIndicator.style.display = 'block';
+                    modeIndicator.classList.add('active');
+                    measureBtn.classList.add('bg-cyan-600');
+                    annotateBtn.classList.remove('bg-amber-600');
+                    
+                    // Disable orbit controls during measurement
+                    if (orbitControls) orbitControls.enabled = false;
+                } else {
+                    crosshair.style.display = 'none';
+                    panel.style.display = 'none';
+                    exportPanel.style.display = 'none';
+                    modeIndicator.style.display = 'none';
+                    modeIndicator.classList.remove('active');
+                    measureBtn.classList.remove('bg-cyan-600');
+                    
+                    // Re-enable orbit controls
+                    if (orbitControls) orbitControls.enabled = true;
+                }
+            },
+            
+            toggleAnnotationMode: function() {
+                this.isAnnotationMode = !this.isAnnotationMode;
+                this.isMeasurementMode = false;
+                
+                const crosshair = document.getElementById('crosshair-overlay');
+                const panel = document.getElementById('measurement-panel');
+                const modeIndicator = document.getElementById('measurement-mode');
+                const measureBtn = document.getElementById('measure-btn');
+                const annotateBtn = document.getElementById('annotate-btn');
+                
+                if (this.isAnnotationMode) {
+                    crosshair.style.display = 'block';
+                    panel.style.display = 'block';
+                    modeIndicator.style.display = 'block';
+                    modeIndicator.textContent = 'ANNOTATION MODE';
+                    modeIndicator.classList.add('active');
+                    annotateBtn.classList.add('bg-amber-600');
+                    measureBtn.classList.remove('bg-cyan-600');
+                    
+                    // Disable orbit controls during annotation
+                    if (orbitControls) orbitControls.enabled = false;
+                } else {
+                    crosshair.style.display = 'none';
+                    panel.style.display = 'none';
+                    modeIndicator.style.display = 'none';
+                    modeIndicator.classList.remove('active');
+                    annotateBtn.classList.remove('bg-amber-600');
+                    
+                    // Re-enable orbit controls
+                    if (orbitControls) orbitControls.enabled = true;
+                }
+            },
+            
+            updateCrosshair: function(e) {
+                const container = document.getElementById('threejs-container');
+                const rect = container.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                const crosshairH = document.getElementById('crosshair-h');
+                const crosshairV = document.getElementById('crosshair-v');
+                const crosshairCenter = document.getElementById('crosshair-center');
+                
+                crosshairH.style.top = y + 'px';
+                crosshairV.style.left = x + 'px';
+                crosshairCenter.style.left = x + 'px';
+                crosshairCenter.style.top = y + 'px';
+            },
+            
+            updateMeasurements: function(e) {
+                const container = document.getElementById('threejs-container');
+                const rect = container.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                // Update position display
+                document.getElementById('measure-x').textContent = x.toFixed(2) + ' px';
+                document.getElementById('measure-y').textContent = y.toFixed(2) + ' px';
+                
+                // Calculate distance from measurement start
+                if (this.measurementStart) {
+                    const distance = Math.sqrt(
+                        Math.pow(x - this.measurementStart.x, 2) + 
+                        Math.pow(y - this.measurementStart.y, 2)
+                    );
+                    document.getElementById('measure-distance').textContent = distance.toFixed(2) + ' px';
+                    
+                    // Calculate angle
+                    const angle = Math.atan2(y - this.measurementStart.y, x - this.measurementStart.x) * 180 / Math.PI;
+                    document.getElementById('measure-angle').textContent = angle.toFixed(2) + '°';
+                }
+                
+                // Simulate field intensity based on position
+                const intensity = Math.sin(x * 0.01) * Math.cos(y * 0.01) * 100 + 50;
+                document.getElementById('measure-intensity').textContent = intensity.toFixed(2) + ' %';
+            },
+            
+            setMeasurementPoint: function(e) {
+                const container = document.getElementById('threejs-container');
+                const rect = container.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                if (!this.measurementStart) {
+                    this.measurementStart = { x, y };
+                    this.showMeasurementMarker(x, y, 'START');
+                } else {
+                    this.measurementEnd = { x, y };
+                    this.showMeasurementMarker(x, y, 'END');
+                    this.drawMeasurementLine();
+                    this.measurementStart = null;
+                    this.measurementEnd = null;
+                }
+            },
+            
+            showMeasurementMarker: function(x, y, type) {
+                const container = document.getElementById('threejs-container');
+                const marker = document.createElement('div');
+                marker.className = 'annotation-marker';
+                marker.style.left = x + 'px';
+                marker.style.top = y + 'px';
+                marker.style.background = type === 'START' ? 'var(--success)' : 'var(--danger)';
+                container.appendChild(marker);
+                
+                // Remove marker after 3 seconds
+                setTimeout(() => marker.remove(), 3000);
+            },
+            
+            drawMeasurementLine: function() {
+                // This would draw a line between start and end points
+                // For now, we'll just log the measurement
+                console.log('Measurement complete:', this.measurementStart, this.measurementEnd);
+            },
+            
+            addAnnotation: function(e) {
+                const container = document.getElementById('threejs-container');
+                const rect = container.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                const annotation = {
+                    id: Date.now(),
+                    x: x,
+                    y: y,
+                    content: prompt('Enter annotation:') || 'Unknown anomaly',
+                    timestamp: scientificDataManager.generateTimestamp()
+                };
+                
+                this.annotations.push(annotation);
+                this.renderAnnotation(annotation);
+            },
+            
+            renderAnnotation: function(annotation) {
+                const container = document.getElementById('threejs-container');
+                
+                // Create marker
+                const marker = document.createElement('div');
+                marker.className = 'annotation-marker';
+                marker.id = `annotation-${annotation.id}`;
+                marker.style.left = annotation.x + 'px';
+                marker.style.top = annotation.y + 'px';
+                
+                // Create popup
+                const popup = document.createElement('div');
+                popup.className = 'annotation-popup';
+                popup.innerHTML = `
+                    <div class="title">ANNOTATION #${annotation.id}</div>
+                    <div class="content">${annotation.content}</div>
+                    <div class="timestamp">${annotation.timestamp}</div>
+                `;
+                
+                marker.appendChild(popup);
+                container.appendChild(marker);
+                
+                // Toggle popup on click
+                marker.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    popup.style.display = popup.style.display === 'none' ? 'block' : 'none';
+                });
+            }
+        };
+        
+        // Export System
+        const exportSystem = {
+            // Export data in different formats
+            exportData: function(format) {
+                const data = this.collectMeasurementData();
+                const timestamp = scientificDataManager.generateTimestamp().replace(/[:.]/g, '-');
+                
+                switch(format) {
+                    case 'csv':
+                        this.exportCSV(data, `tablet-data-${timestamp}.csv`);
+                        break;
+                    case 'json':
+                        this.exportJSON(data, `tablet-data-${timestamp}.json`);
+                        break;
+                    case 'hdf5':
+                        this.exportHDF5(data, `tablet-data-${timestamp}.h5`);
+                        break;
+                }
+            },
+            
+            // Collect all measurement data
+            collectMeasurementData: function() {
+                return {
+                    timestamp: scientificDataManager.generateTimestamp(),
+                    missionTime: scientificDataManager.generateMissionTime(),
+                    measurements: {
+                        primaryResonance: document.getElementById('primary-resonance').textContent,
+                        harmonicIndex: document.getElementById('harmonic-index').textContent,
+                        quantumCoherence: document.getElementById('quantum-coherence').textContent,
+                        chronitonFlux: document.getElementById('chroniton-flux').textContent,
+                        phaseShift: document.getElementById('phase-shift').textContent,
+                        entanglement: document.getElementById('entanglement').textContent
+                    },
+                    calibration: {
+                        sensor: 'QS-2000X',
+                        range: '0-10 THz',
+                        accuracy: '±0.05%',
+                        lastCalibration: '2025-11-20'
+                    },
+                    annotations: measurementTools.annotations,
+                    spectralData: spectralChart ? spectralChart.data.datasets[0].data : [],
+                    compositionData: compositionChart ? compositionChart.data.datasets[0].data : []
+                };
+            },
+            
+            // Export as CSV
+            exportCSV: function(data, filename) {
+                let csv = 'Timestamp,Mission Time,Primary Resonance,Harmonic Index,Quantum Coherence,Chroniton Flux,Phase Shift,Entanglement\n';
+                csv += `${data.timestamp},${data.missionTime},${data.measurements.primaryResonance},${data.measurements.harmonicIndex},${data.measurements.quantumCoherence},${data.measurements.chronitonFlux},${data.measurements.phaseShift},${data.measurements.entanglement}`;
+                
+                this.downloadFile(csv, filename, 'text/csv');
+            },
+            
+            // Export as JSON
+            exportJSON: function(data, filename) {
+                const json = JSON.stringify(data, null, 2);
+                this.downloadFile(json, filename, 'application/json');
+            },
+            
+            // Export as HDF5 (simulated)
+            exportHDF5: function(data, filename) {
+                // In a real implementation, this would use a proper HDF5 library
+                // For now, we'll create a structured text format
+                let hdf5 = `# HDF5 Data Export - ${data.timestamp}\n`;
+                hdf5 += `# Mission Time: ${data.missionTime}\n\n`;
+                hdf5 += `[measurements]\n`;
+                Object.entries(data.measurements).forEach(([key, value]) => {
+                    hdf5 += `${key} = ${value}\n`;
+                });
+                hdf5 += `\n[calibration]\n`;
+                Object.entries(data.calibration).forEach(([key, value]) => {
+                    hdf5 += `${key} = ${value}\n`;
+                });
+                
+                this.downloadFile(hdf5, filename, 'text/plain');
+            },
+            
+            // Export screenshot
+            exportScreenshot: function() {
+                const canvas = renderer.domElement;
+                canvas.toBlob((blob) => {
+                    const url = URL.createObjectURL(blob);
+                    const timestamp = scientificDataManager.generateTimestamp().replace(/[:.]/g, '-');
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `tablet-screenshot-${timestamp}.png`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                });
+            },
+            
+            // Generic file download helper
+            downloadFile: function(content, filename, mimeType) {
+                const blob = new Blob([content], { type: mimeType });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+        };
+        
+        // Global export functions for button onclick
+        function exportData(format) {
+            exportSystem.exportData(format);
+        }
+        
+        function exportScreenshot() {
+            exportSystem.exportScreenshot();
+        }
+        
+        const ledStatusManager = {
+            updateLEDStatus: function(elementId, status) {
+                const led = document.querySelector(`#${elementId} .led-indicator`);
+                if (led) {
+                    led.className = `led-indicator led-${status}`;
+                }
+            },
+            
+            randomizeStatus: function() {
+                const statuses = ['nominal', 'caution', 'critical'];
+                const elements = document.querySelectorAll('.led-indicator');
+                
+                elements.forEach((led, index) => {
+                    if (Math.random() > 0.7) {
+                        const randomStatus = statuses[Math.floor(Math.random() * statuses.length)];
+                        led.className = `led-indicator led-${randomStatus}`;
+                        
+                        // Update corresponding readout display
+                        const readout = led.parentElement.querySelector('.readout-display');
+                        if (readout) {
+                            const statusText = randomStatus.toUpperCase();
+                            readout.textContent = statusText;
+                            readout.className = `readout-display sci-${randomStatus === 'nominal' ? 'success' : randomStatus === 'caution' ? 'warning' : 'danger'} text-xs`;
+                        }
+                    }
+                });
+            },
+            
+            triggerWarning: function(level, message) {
+                const warningPanel = document.querySelector('.warning-panel');
+                if (warningPanel) {
+                    warningPanel.className = `${level}-panel p-3 rounded`;
+                    warningPanel.querySelector('.sci-warning').textContent = message;
+                    
+                    // Flash corresponding LED
+                    const led = warningPanel.querySelector('.led-indicator');
+                    if (led) {
+                        led.className = `led-indicator led-${level === 'warning' ? 'caution' : 'critical'}`;
+                    }
+                }
+            }
+        };
+        
+        // Heat Map Temperature Simulation
+        const heatMapManager = {
+            updateTemperature: function() {
+                const tempElement = document.querySelector('.sci-danger');
+                if (tempElement) {
+                    const baseTemp = 324.2;
+                    const variation = (Math.random() - 0.5) * 10;
+                    const newTemp = (baseTemp + variation).toFixed(1);
+                    tempElement.textContent = `${newTemp}K`;
+                    
+                    // Update LED based on temperature
+                    if (newTemp > 330) {
+                        ledStatusManager.triggerWarning('critical', 'Critical Temperature Threshold Exceeded');
+                    } else if (newTemp > 328) {
+                        ledStatusManager.triggerWarning('warning', 'Elevated Temperature Detected');
+                    }
+                }
+            }
+        };
+        
+        // Enhanced update functions with scientific units and timestamps
+        function updateValues() {
+            // Helper function to safely update element
+            const safeUpdate = (elementId, value) => {
+                const element = document.getElementById(elementId);
+                if (element) element.textContent = value;
+            };
+            
+            const safeUpdateStyle = (elementId, property, value) => {
+                const element = document.getElementById(elementId);
+                if (element) element.style[property] = value;
+            };
+            
+            // Update chroniton flux with proper scientific notation
+            const chronitonValue = -20 + Math.random() * 10;
+            safeUpdate('chroniton-flux', scientificDataManager.formatScientific(chronitonValue) + ' s');
+            safeUpdateStyle('chroniton-bar', 'width', (50 + Math.abs(chronitonValue) * 2.5) + '%');
+            
+            // Update phase shift
+            const phaseValue = Math.random() * 180;
+            safeUpdate('phase-shift', phaseValue.toFixed(1) + '°');
+            safeUpdateStyle('phase-bar', 'width', (phaseValue / 180 * 100) + '%');
+            
+            // Update entanglement with proper formatting
+            const entanglementValue = Math.random();
+            safeUpdate('entanglement', scientificDataManager.formatScientific(entanglementValue, 3));
+            safeUpdateStyle('entanglement-bar', 'width', (entanglementValue * 100) + '%');
+            
+            // Update energy values with scientific notation
+            safeUpdate('alpha-energy', scientificDataManager.formatSI((2 + Math.random() * 2) * 1e3, 'eV', 2));
+            safeUpdate('beta-energy', scientificDataManager.formatSI((5 + Math.random() * 3) * 1e3, 'eV', 2));
+            safeUpdate('gamma-energy', scientificDataManager.formatSI((10 + Math.random() * 5) * 1e3, 'eV', 1));
+            safeUpdate('delta-energy', scientificDataManager.formatSI((0.5 + Math.random() * 1) * 1e3, 'eV', 2));
+            
+            // Update symbol recognition values
+            const confidenceValue = 70 + Math.random() * 20;
+            safeUpdate('translation-confidence', confidenceValue.toFixed(1) + '%');
+            safeUpdateStyle('confidence-bar', 'width', confidenceValue + '%');
+            safeUpdate('unique-symbols', Math.floor(240 + Math.random() * 20));
+            safeUpdate('pattern-match', (85 + Math.random() * 10).toFixed(1) + '%');
+            safeUpdate('entropy-index', scientificDataManager.formatScientific(3.5 + Math.random() * 0.5, 1));
+            
+            // Update timestamps
+            scientificDataManager.updateTimestamps();
+            
+            // Update mission time in header
+            const missionTimeElement = document.querySelector('.text-xs.mono.text-gray-400');
+            if (missionTimeElement) {
+                missionTimeElement.textContent = `ATRI v2.7.3 | ${scientificDataManager.generateMissionTime()}`;
+            }
+        }
+        
+        // Update spectral chart with proper scientific units
+        function updateSpectralChart() {
+            if (spectralChart) {
+                const newData = spectralChart.data.datasets[0].data.map(value => {
+                    return Math.max(0.1, value + (Math.random() - 0.5) * 0.5);
+                });
+                spectralChart.data.datasets[0].data = newData;
+                spectralChart.update('none');
+                
+                // Update related values with scientific formatting
+                const maxValue = Math.max(...newData);
+                const maxIndex = newData.indexOf(maxValue);
+                const resonanceValue = maxIndex * 0.5 + 3;
+                
+                // Helper function to safely update elements
+                const safeUpdate = (elementId, value) => {
+                    const element = document.getElementById(elementId);
+                    if (element) element.textContent = value;
+                };
+                
+                safeUpdate('primary-resonance', scientificDataManager.formatScientific(resonanceValue, 2) + ' THz');
+                safeUpdate('harmonic-index', scientificDataManager.formatScientific(0.7 + Math.random() * 0.3, 3));
+                safeUpdate('quantum-coherence', (85 + Math.random() * 15).toFixed(1) + '%');
+                
+                // Update spectral timestamp
+                const spectralTimestamp = document.getElementById('spectral-timestamp');
+                if (spectralTimestamp) {
+                    spectralTimestamp.textContent = scientificDataManager.generateTimestamp();
+                }
+                
+                // Update temporal timestamp
+                const temporalTimestamp = document.getElementById('temporal-timestamp');
+                if (temporalTimestamp) {
+                    temporalTimestamp.textContent = scientificDataManager.generateTimestamp();
+                }
+            }
+        }
+        
+        // Tab functionality with smooth transitions
+        document.querySelectorAll('.tab-button').forEach(button => {
+            button.addEventListener('click', () => {
+                const tabName = button.getAttribute('data-tab');
+                
+                // Update active button
+                document.querySelectorAll('.tab-button').forEach(btn => {
+                    btn.classList.remove('active');
+                });
+                button.classList.add('active');
+                
+                // Hide all tabs
+                document.querySelectorAll('.tab-content').forEach(content => {
+                    content.classList.remove('active');
+                });
+                
+                // Show selected tab
+                const selectedTab = document.getElementById(`${tabName}-tab`);
+                if (selectedTab) {
+                    setTimeout(() => {
+                        selectedTab.classList.add('active');
+                    }, 50);
+                }
+            });
+        });
+        
+        // Countdown Timer
+        let countdownTime = 3600; // 1 hour in seconds
+        let countdownInterval;
+        
+        function updateCountdown() {
+            const hours = Math.floor(countdownTime / 3600);
+            const minutes = Math.floor((countdownTime % 3600) / 60);
+            const seconds = countdownTime % 60;
+            
+            const countdownElement = document.getElementById('countdown');
+            if (countdownElement) {
+                countdownElement.textContent = 
+                    `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            }
+            
+            if (countdownTime > 0) {
+                countdownTime--;
+            } else {
+                // Reset countdown when it reaches zero
+                countdownTime = 3600;
+            }
+        }
+        
+        // Start countdown timer
+        function startCountdown() {
+            countdownInterval = setInterval(updateCountdown, 1000);
+        }
+        
+        // Extend timer button
+        const extendTimerBtn = document.getElementById('extend-timer');
+        if (extendTimerBtn) {
+            extendTimerBtn.addEventListener('click', () => {
+                countdownTime += 1800; // Add 30 minutes
+            });
+        }
+        
+        // Loading States & Boot-up System
+        const bootSystem = {
+            bootSteps: [
+                { text: 'Initializing quantum field generators...', status: 'success', delay: 500 },
+                { text: 'Loading Nuosu SIL character database...', status: 'success', delay: 800 },
+                { text: 'Establishing neural network connections...', status: 'success', delay: 1200 },
+                { text: 'Calibrating temporal displacement sensors...', status: 'warning', delay: 1600 },
+                { text: 'Synchronizing chroniton flux regulators...', status: 'success', delay: 2000 },
+                { text: 'Initializing Three.js rendering engine...', status: 'success', delay: 2400 },
+                { text: 'Loading spectral analysis modules...', status: 'success', delay: 2800 },
+                { text: 'Establishing data export protocols...', status: 'success', delay: 3200 },
+                { text: 'Initializing measurement tools...', status: 'success', delay: 3600 },
+                { text: 'System ready - ATRI v2.7.3 online', status: 'success', delay: 4000 }
+            ],
+            
+            currentStep: 0,
+            
+            init: function() {
+                this.startBootSequence();
+            },
+            
+            startBootSequence: function() {
+                const bootSteps = document.getElementById('boot-steps');
+                const progressBar = document.getElementById('boot-progress-bar');
+                const bootStatus = document.getElementById('boot-status');
+                
+                this.bootSteps.forEach((step, index) => {
+                    setTimeout(() => {
+                        const stepElement = document.createElement('div');
+                        stepElement.className = `boot-step ${step.status}`;
+                        stepElement.textContent = `[${new Date().toLocaleTimeString()}] ${step.text}`;
+                        stepElement.style.animationDelay = '0s';
+                        bootSteps.appendChild(stepElement);
+                        
+                        // Update progress bar
+                        const progress = ((index + 1) / this.bootSteps.length) * 100;
+                        progressBar.style.width = progress + '%';
+                        
+                        // Update status
+                        bootStatus.textContent = step.text;
+                        
+                        // Auto-scroll to latest step
+                        stepElement.scrollIntoView({ behavior: 'smooth', block: 'end' });
+                        
+                        // Check if boot is complete
+                        if (index === this.bootSteps.length - 1) {
+                            setTimeout(() => {
+                                this.completeBoot();
+                            }, 1000);
+                        }
+                    }, step.delay);
+                });
+            },
+            
+            completeBoot: function() {
+                const loadingOverlay = document.getElementById('loading-overlay');
+                loadingOverlay.style.opacity = '0';
+                loadingOverlay.style.transition = 'opacity 1s';
+                
+                setTimeout(() => {
+                    loadingOverlay.style.display = 'none';
+                    calibrationSystem.startCalibration();
+                }, 1000);
+            }
+        };
+        
+        // Calibration System - Handles system recalibration process
+        const calibrationSystem = {
+            /** @type {Array<{id: string, name: string, duration: number}>} */
+            calibrationSteps: [
+                { id: 'cal-1', name: 'SENSOR INIT', duration: 2000 },
+                { id: 'cal-2', name: 'FIELD SYNC', duration: 2500 },
+                { id: 'cal-3', name: 'TEMP STAB', duration: 1800 },
+                { id: 'cal-4', name: 'QUANTUM COH', duration: 3000 }
+            ],
+            
+            /** @type {number} Current calibration step index */
+            currentCalStep: 0,
+            
+            /**
+             * Start the calibration sequence
+             * Shows calibration overlay and begins step-by-step process
+             */
+            startCalibration: function() {
+                const calibrationOverlay = document.getElementById('calibration-overlay');
+                if (calibrationOverlay) {
+                    calibrationOverlay.style.display = 'flex';
+                    this.runCalibrationSequence();
+                } else {
+                    console.error('Calibration overlay element not found');
+                }
+            },
+            
+            /**
+             * Execute the calibration sequence step by step
+             * Updates indicators and status text for each step
+             */
+            runCalibrationSequence: function() {
+                const calibrationStatus = document.getElementById('calibration-status');
+                const calibrationDetail = document.getElementById('calibration-detail');
+                
+                if (!calibrationStatus || !calibrationDetail) {
+                    console.error('Calibration status elements not found');
+                    return;
+                }
+                
+                this.calibrationSteps.forEach((step, index) => {
+                    setTimeout(() => {
+                        // Activate current indicator
+                        const indicator = document.getElementById(step.id);
+                        if (indicator) {
+                            indicator.classList.add('active');
+                        }
+                        
+                        // Update status text
+                        calibrationStatus.textContent = `Calibrating ${step.name}...`;
+                        calibrationDetail.textContent = this.getCalibrationDetail(step.name);
+                        
+                        // Check if calibration is complete
+                        if (index === this.calibrationSteps.length - 1) {
+                            setTimeout(() => {
+                                this.completeCalibration();
+                            }, 1000);
+                        }
+                    }, step.duration);
+                });
+            },
+            
+            /**
+             * Get detailed description for each calibration step
+             * @param {string} stepName - Name of the calibration step
+             * @returns {string} Detailed description of the step
+             */
+            getCalibrationDetail: function(stepName) {
+                const details = {
+                    'SENSOR INIT': 'Initializing quantum sensors and establishing baseline readings...',
+                    'FIELD SYNC': 'Synchronizing temporal field generators with main reactor...',
+                    'TEMP STAB': 'Stabilizing core temperature to optimal operating range...',
+                    'QUANTUM COH': 'Establishing quantum coherence across all systems...'
+                };
+                return details[stepName] || 'Processing calibration step...';
+            },
+            
+            /**
+             * Complete the calibration process
+             * Shows success message and hides overlay
+             */
+            completeCalibration: function() {
+                const calibrationStatus = document.getElementById('calibration-status');
+                const calibrationDetail = document.getElementById('calibration-detail');
+                const calibrationOverlay = document.getElementById('calibration-overlay');
+                
+                if (calibrationStatus && calibrationDetail) {
+                    calibrationStatus.textContent = 'Calibration Complete';
+                    calibrationStatus.style.color = 'var(--nominal)';
+                    calibrationDetail.textContent = 'All systems operational - Ready for analysis';
+                }
+                
+                if (calibrationOverlay) {
+                    setTimeout(() => {
+                        calibrationOverlay.style.opacity = '0';
+                        calibrationOverlay.style.transition = 'opacity 1s';
+                        
+                        setTimeout(() => {
+                            calibrationOverlay.style.display = 'none';
+                            calibrationOverlay.style.opacity = '1'; // Reset for next use
+                        }, 1000);
+                    }, 2000);
+                }
+            }
+        };
+        
+        // Component Loading Manager - Handles loading states for UI components
+        const componentLoader = {
+            /**
+             * Add loading state to a component
+             * @param {string} elementId - ID of the element to add loading state to
+             */
+            addLoadingState: function(elementId) {
+                const element = document.getElementById(elementId);
+                if (element) {
+                    element.classList.add('component-loading');
+                }
+            },
+            
+            /**
+             * Remove loading state from a component
+             * @param {string} elementId - ID of the element to remove loading state from
+             */
+            removeLoadingState: function(elementId) {
+                const element = document.getElementById(elementId);
+                if (element) {
+                    element.classList.remove('component-loading');
+                }
+            },
+            
+            /**
+             * Initialize component loading system
+             */
+            initializeComponentLoading: function() {
+                // Add loading states to key components
+                this.addLoadingState('threejs-container');
+                this.addLoadingState('spectral-chart');
+                this.addLoadingState('composition-chart');
+                
+                // Remove loading states after initialization
+                setTimeout(() => {
+                    this.removeLoadingState('threejs-container');
+                    this.removeLoadingState('spectral-chart');
+                    this.removeLoadingState('composition-chart');
+                }, 2000);
+            }
+        };
+        
+        // Responsive Design Manager
+        const responsiveManager = {
+            breakpoints: {
+                mobile: 480,
+                tablet: 768,
+                desktop: 1024
+            },
+            
+            currentBreakpoint: 'desktop',
+            
+            init: function() {
+                this.checkBreakpoint();
+                window.addEventListener('resize', () => this.checkBreakpoint());
+            },
+            
+            checkBreakpoint: function() {
+                const width = window.innerWidth;
+                let newBreakpoint = 'desktop';
+                
+                if (width <= this.breakpoints.mobile) {
+                    newBreakpoint = 'mobile';
+                } else if (width <= this.breakpoints.tablet) {
+                    newBreakpoint = 'tablet';
+                } else if (width <= this.breakpoints.desktop) {
+                    newBreakpoint = 'desktop';
+                }
+                
+                if (newBreakpoint !== this.currentBreakpoint) {
+                    this.currentBreakpoint = newBreakpoint;
+                    this.handleBreakpointChange();
+                }
+            },
+            
+            handleBreakpointChange: function() {
+                // Adjust UI based on breakpoint
+                const measurementPanel = document.getElementById('measurement-panel');
+                const exportPanel = document.getElementById('export-panel');
+                
+                if (this.currentBreakpoint === 'mobile') {
+                    // Hide measurement panel on mobile
+                    if (measurementPanel) measurementPanel.style.display = 'none';
+                    // Reposition export panel
+                    if (exportPanel) {
+                        exportPanel.style.position = 'static';
+                        exportPanel.style.margin = '10px auto';
+                        exportPanel.style.width = 'fit-content';
+                    }
+                } else {
+                    // Show measurement panel on larger screens
+                    if (measurementPanel) measurementPanel.style.display = 'block';
+                    // Reset export panel position
+                    if (exportPanel) {
+                        exportPanel.style.position = 'absolute';
+                        exportPanel.style.top = '10px';
+                        exportPanel.style.right = '10px';
+                        exportPanel.style.margin = '0';
+                    }
+                }
+                
+                // Update chart sizes
+                this.updateChartSizes();
+            },
+            
+            updateChartSizes: function() {
+                if (spectralChart) {
+                    spectralChart.resize();
+                }
+                if (compositionChart) {
+                    compositionChart.resize();
+                }
+            }
+        };
+        
+        // Main Application Initialization
+        function initializeApp() {
+            // Initialize responsive design
+            responsiveManager.init();
+            
+            // Initialize component loading
+            componentLoader.initializeComponentLoading();
+            
+            // Initialize Three.js and charts
+            initThreeJS();
+            initCharts();
+            
+            // Initialize scientific data systems
+            tooltipManager.init();
+            calibrationManager.updateCalibrationStatus();
+            
+            // Initialize measurement tools
+            measurementTools.init();
+            
+            // Start real-time updates
+            setInterval(updateSpectralChart, 2000);
+            setInterval(updateValues, 3000);
+            startCountdown(); // Use the proper countdown function
+            
+            // Start LED status randomization
+            setInterval(() => ledStatusManager.randomizeStatus(), 5000);
+            
+            // Start heat map temperature updates
+            setInterval(() => heatMapManager.updateTemperature(), 2000);
+            
+            // Start timestamp updates
+            setInterval(() => scientificDataManager.updateTimestamps(), 1000);
+            
+            // Start calibration drift simulation
+            setInterval(() => calibrationManager.simulateDrift(), 10000);
+            
+            // Initial data updates
+            updateValues();
+            updateSpectralChart();
+            scientificDataManager.updateTimestamps();
+            
+            // Initial warning trigger
+            setTimeout(() => {
+                ledStatusManager.triggerWarning('warning', 'Quantum Flux Anomaly Detected');
+            }, 3000);
+        }
+        
+        // Start boot sequence when DOM is loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            bootSystem.init();
+            // Initialize the main application after boot sequence
+            setTimeout(() => {
+                initializeApp();
+            }, 8000); // Wait for boot sequence to complete
+        });
+    </script>
+</body>
+</html> 
