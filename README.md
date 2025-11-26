@@ -64,7 +64,7 @@ The Ancient Tablet Research Interface (ATRI) is a cutting-edge web application d
 - webGL enabled
 
 ### Quick Start
-```bash
+
 # Clone the repository
 git clone https://github.com/stevebuscemi1/ancient-tablet-research-interface.git
 
